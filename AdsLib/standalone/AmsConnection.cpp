@@ -5,6 +5,26 @@
 
 #include "AmsConnection.h"
 #include "Log.h"
+#include "TlsConnectInfo.h"
+#ifdef BHF_ADS_USE_OPENSSL
+#include "TlsSocket.h"
+#endif
+
+#include <algorithm>
+
+static std::unique_ptr<TcpSocket>
+CreateTlsSocket(const struct addrinfo *const destination,
+		const bhf::ads::SecureAdsConfig &config)
+{
+#ifdef BHF_ADS_USE_OPENSSL
+	return std::unique_ptr<TcpSocket>(new TlsSocket{ destination, config });
+#else
+	(void)destination;
+	(void)config;
+	throw std::runtime_error(
+		"Secure ADS is not available, AdsLib was built without OpenSSL");
+#endif
+}
 
 AmsResponse::AmsResponse()
 	: request(nullptr)
@@ -69,7 +89,9 @@ AmsConnection::DispatcherListGet(const VirtualConnection &connection)
 AmsConnection::AmsConnection(Router &__router,
 			     const struct addrinfo *const destination)
 	: router(__router)
-	, socket(destination)
+	, socketPtr(new TcpSocket{ destination })
+	, socket(*socketPtr)
+	, secure(false)
 	, refCount(0)
 	, invokeId(0)
 	, ownIp(socket.Connect())
@@ -77,10 +99,80 @@ AmsConnection::AmsConnection(Router &__router,
 	receiver = std::thread(&AmsConnection::TryRecv, this);
 }
 
+AmsConnection::AmsConnection(Router &__router,
+			     const struct addrinfo *const destination,
+			     const bhf::ads::SecureAdsConfig &config,
+			     const AmsNetId localNetId)
+	: router(__router)
+	, socketPtr(CreateTlsSocket(destination, config))
+	, socket(*socketPtr)
+	, secure(true)
+	, refCount(0)
+	, invokeId(0)
+	, ownIp(socket.Connect())
+{
+	SecureConnect(config, localNetId ? localNetId : AmsNetId{ ownIp });
+	receiver = std::thread(&AmsConnection::TryRecv, this);
+}
+
 AmsConnection::~AmsConnection()
 {
-	socket.Shutdown();
+	socketPtr->Shutdown();
 	receiver.join();
+}
+
+void AmsConnection::SecureConnect(const bhf::ads::SecureAdsConfig &config,
+				  const AmsNetId localNetId)
+{
+	const bool isSSC =
+		(config.mode == bhf::ads::SecureAdsConfig::Mode::SSC);
+	const bool addRemote = isSSC && !config.username.empty();
+	const auto userLen = static_cast<uint8_t>(
+		addRemote ? std::min<size_t>(config.username.size(), 255) : 0);
+	const auto pwdLen = static_cast<uint8_t>(
+		addRemote ? std::min<size_t>(config.password.size(), 255) : 0);
+
+	TlsConnectInfoBase info = {};
+	uint16_t flags = isSSC ? TlsConnectInfo::FLAG_SELF_SIGNED : 0;
+	if (addRemote) {
+		flags |= TlsConnectInfo::FLAG_ADD_REMOTE |
+			 TlsConnectInfo::FLAG_IP_ADDR |
+			 TlsConnectInfo::FLAG_IGNORE_CN;
+	}
+	info.totalLength = bhf::ads::htole(
+		static_cast<uint16_t>(sizeof(info) + userLen + pwdLen));
+	info.flags = bhf::ads::htole(flags);
+	info.version = TlsConnectInfo::VERSION;
+	info.netId = localNetId;
+	info.userLen = userLen;
+	info.pwdLen = pwdLen;
+	gethostname(info.hostname, sizeof(info.hostname) - 1);
+
+	Frame frame{ sizeof(info) + userLen + pwdLen };
+	frame.prepend(config.password.data(), pwdLen);
+	frame.prepend(config.username.data(), userLen);
+	frame.prepend(info);
+	if (frame.size() != socket.write(frame)) {
+		throw std::runtime_error(
+			"Secure ADS: sending connect info failed");
+	}
+
+	timeval timeout{ 5, 0 };
+	Receive(&info, sizeof(info), &timeout);
+	const auto length = bhf::ads::letoh(info.totalLength);
+	if (length > sizeof(info)) {
+		ReceiveJunk(length - sizeof(info));
+	}
+
+	if (!(bhf::ads::letoh(info.flags) & TlsConnectInfo::FLAG_RESPONSE)) {
+		throw std::runtime_error(
+			"Secure ADS: connect info response expected");
+	}
+	if (info.error) {
+		throw std::runtime_error(
+			"Secure ADS: target rejected connection with error: " +
+			std::to_string(info.error));
+	}
 }
 
 SharedDispatcher
@@ -123,9 +215,11 @@ AmsResponse *AmsConnection::Write(AmsRequest &request, const AmsAddr srcAddr)
 				   GetInvokeId() };
 	request.frame.prepend<AoEHeader>(aoeHeader);
 
-	const AmsTcpHeader header{ static_cast<uint32_t>(
-		request.frame.size()) };
-	request.frame.prepend<AmsTcpHeader>(header);
+	if (!secure) {
+		const AmsTcpHeader header{ static_cast<uint32_t>(
+			request.frame.size()) };
+		request.frame.prepend<AmsTcpHeader>(header);
+	}
 
 	auto response = Reserve(&request, srcAddr.port);
 
@@ -343,16 +437,20 @@ void AmsConnection::Recv()
 	AmsTcpHeader amsTcpHeader;
 	AoEHeader aoeHeader;
 	for (; ownIp;) {
-		Receive(amsTcpHeader);
-		size_t bytesLeft = amsTcpHeader.length();
-		if (sizeof(aoeHeader) > bytesLeft) {
-			LOG_WARN("Frame to short to be AoE");
-			ReceiveJunk(bytesLeft);
-			continue;
+		/* Secure ADS frames have no AMS/TCP header */
+		if (!secure) {
+			Receive(amsTcpHeader);
+			if (sizeof(aoeHeader) > amsTcpHeader.length()) {
+				LOG_WARN("Frame to short to be AoE");
+				ReceiveJunk(amsTcpHeader.length());
+				continue;
+			}
 		}
 
 		Receive(aoeHeader);
-		bytesLeft -= sizeof(aoeHeader);
+		const size_t bytesLeft =
+			secure ? aoeHeader.length() :
+				 amsTcpHeader.length() - sizeof(aoeHeader);
 		if (aoeHeader.length() != bytesLeft) {
 			LOG_WARN("AoE length " << std::dec << aoeHeader.length()
 					       << " doesn't match the frame: "

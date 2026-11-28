@@ -44,6 +44,7 @@ option(STANDALONE_ONLY "Build only the AdsLib as stand alone (no TwinCAT TcAdsDl
 
 #Find the needed dependencies
 find_package(Threads REQUIRED)
+find_package(OpenSSL)
 if (NOT STANDALONE_ONLY)
     find_package(TcAdsDll)
     if (NOT TcAdsDll_FOUND)

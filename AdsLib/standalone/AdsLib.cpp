@@ -53,6 +53,19 @@ void SetLocalAddress(const AmsNetId ams)
 {
 	GetRouter().SetLocalAddress(ams);
 }
+
+long AddSecureRoute(const AmsNetId ams, const char *host,
+		    const SecureAdsConfig &config)
+{
+	try {
+		return GetRouter().AddSecureRoute(ams, host, config);
+	} catch (const std::bad_alloc &) {
+		return GLOBALERR_NO_MEMORY;
+	} catch (const std::runtime_error &e) {
+		LOG_ERROR("AddSecureRoute failed: " << e.what());
+		return GLOBALERR_TARGET_PORT;
+	}
+}
 }
 }
 

@@ -64,6 +64,7 @@ install_headers(
   'AdsLib/RingBuffer.h',
   'AdsLib/Router.h',
   'AdsLib/RouterAccess.h',
+  'AdsLib/SecureAdsConfig.h',
   'AdsLib/Semaphore.h',
   'AdsLib/Sockets.h',
   'AdsLib/SymbolAccess.h',
@@ -102,9 +103,18 @@ libs = [
   dependency('threads'),
 ]
 
+# Secure ADS is only available, when OpenSSL was found
+openssl = dependency('openssl', required: get_option('openssl'))
+if openssl.found()
+  add_project_arguments('-DBHF_ADS_USE_OPENSSL', language: 'cpp')
+  router_files += files('AdsLib/standalone/TlsSocket.cpp')
+  libs += openssl
+endif
+
 adslib = static_library('AdsLib',
   [common_files, router_files],
   include_directories: inc,
+  dependencies: openssl,
   install: true,
 )
 

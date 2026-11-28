@@ -8,10 +8,12 @@
 #include "AmsPort.h"
 #include "Sockets.h"
 #include "Router.h"
+#include "SecureAdsConfig.h"
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <memory>
 #include <thread>
 
 using Timepoint = std::chrono::steady_clock::time_point;
@@ -69,6 +71,16 @@ struct AmsResponse {
 struct AmsConnection {
 	AmsConnection(Router &__router,
 		      const struct addrinfo *destination = nullptr);
+
+	/**
+     * Establish a Secure ADS connection. The AMS frames are transported
+     * through a TLS session, without the AMS/TCP header.
+     * @param[in] localNetId AmsNetId announced to the target, if empty
+     *           it is derived from the local ip address.
+     */
+	AmsConnection(Router &__router, const struct addrinfo *destination,
+		      const bhf::ads::SecureAdsConfig &config,
+		      AmsNetId localNetId);
 	~AmsConnection();
 
 	SharedDispatcher
@@ -89,7 +101,9 @@ struct AmsConnection {
     private:
 	friend struct AmsRouter;
 	Router &router;
-	TcpSocket socket;
+	const std::unique_ptr<TcpSocket> socketPtr;
+	const TcpSocket &socket;
+	const bool secure;
 	std::thread receiver;
 	std::atomic<size_t> refCount;
 	std::atomic<uint32_t> invokeId;
@@ -110,6 +124,8 @@ struct AmsConnection {
 	}
 	AmsResponse *Write(AmsRequest &request, const AmsAddr srcAddr);
 	void Recv();
+	void SecureConnect(const bhf::ads::SecureAdsConfig &config,
+			   AmsNetId localNetId);
 	void TryRecv();
 	uint32_t GetInvokeId();
 	AmsResponse *Reserve(AmsRequest *request, uint16_t port);

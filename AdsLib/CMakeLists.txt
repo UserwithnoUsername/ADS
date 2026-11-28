@@ -39,6 +39,7 @@ set(LIB_HEADERS
         Router.h
         RouterAccess.h
         RTimeAccess.h
+        SecureAdsConfig.h
         Semaphore.h
         Sockets.h
         SymbolAccess.h
@@ -116,6 +117,13 @@ if (BUILD_SHARED_LIBS)
             BHF_ADS_EXPORT_C
             BHF_ADS_USE_TWINCAT_ORDER
     )
+endif ()
+
+# Secure ADS is only available, when OpenSSL was found
+if (OpenSSL_FOUND)
+    target_sources(AdsLib PRIVATE standalone/TlsSocket.cpp)
+    target_compile_definitions(AdsLib PRIVATE BHF_ADS_USE_OPENSSL)
+    target_link_libraries(AdsLib PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 endif ()
 
 list(APPEND LIST_TARGETS_TO_INSTALL AdsLib)

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "AmsConnection.h"
+#include <functional>
 #include <unordered_set>
 
 struct AmsRouter : Router {
@@ -25,6 +26,8 @@ struct AmsRouter : Router {
 	[[deprecated]]
 	long AddRoute(AmsNetId ams, const IpV4 &ip);
 	long AddRoute(AmsNetId ams, const std::string &host);
+	long AddSecureRoute(AmsNetId ams, const std::string &host,
+			    const bhf::ads::SecureAdsConfig &config);
 	void DelRoute(const AmsNetId &ams);
 	AmsConnection *GetConnection(const AmsNetId &pAddr);
 	long AdsRequest(AmsRequest &request);
@@ -41,6 +44,12 @@ struct AmsRouter : Router {
 	AwaitConnectionAttempts(const AmsNetId &ams,
 				std::unique_lock<std::recursive_mutex> &lock);
 	void DeleteIfLastConnection(const AmsConnection *conn);
+
+	using ConnectionFactory = std::function<std::unique_ptr<AmsConnection>(
+		const struct addrinfo *, AmsNetId)>;
+	long AddRoute(AmsNetId ams, const std::string &host,
+		      const std::string &defaultPort,
+		      const ConnectionFactory &connect);
 
 	std::array<AmsPort, NUM_PORTS_MAX> ports;
 };

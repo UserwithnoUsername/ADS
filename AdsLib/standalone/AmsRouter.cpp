@@ -28,12 +28,36 @@ long AmsRouter::AddRoute(AmsNetId ams, const IpV4 &ip)
 
 long AmsRouter::AddRoute(AmsNetId ams, const std::string &host)
 {
+	return AddRoute(ams, host, "48898",
+			[this](const struct addrinfo *destination, AmsNetId) {
+				return std::unique_ptr<AmsConnection>(
+					new AmsConnection{ *this,
+							   destination });
+			});
+}
+
+long AmsRouter::AddSecureRoute(AmsNetId ams, const std::string &host,
+			       const bhf::ads::SecureAdsConfig &config)
+{
+	return AddRoute(
+		ams, host, "8016",
+		[this, &config](const struct addrinfo *destination,
+				AmsNetId localNetId) {
+			return std::unique_ptr<AmsConnection>(new AmsConnection{
+				*this, destination, config, localNetId });
+		});
+}
+
+long AmsRouter::AddRoute(AmsNetId ams, const std::string &host,
+			 const std::string &defaultPort,
+			 const ConnectionFactory &connect)
+{
 	/**
         DNS lookups are pretty time consuming, we shouldn't do them
         with a looked mutex! So instead we do the lookup first and
         use the results, later.
      */
-	auto hostAddresses = bhf::ads::GetListOfAddresses(host, "48898");
+	auto hostAddresses = bhf::ads::GetListOfAddresses(host, defaultPort);
 
 	std::unique_lock<std::recursive_mutex> lock(mutex);
 
@@ -58,11 +82,11 @@ long AmsRouter::AddRoute(AmsNetId ams, const std::string &host)
 	}
 
 	connection_attempts[ams] = {};
+	const auto localNetId = localAddr;
 	lock.unlock();
 
 	try {
-		auto new_connection = std::unique_ptr<AmsConnection>(
-			new AmsConnection{ *this, hostAddresses.get() });
+		auto new_connection = connect(hostAddresses.get(), localNetId);
 		lock.lock();
 		connection_attempts.erase(ams);
 		connection_attempt_events.notify_all();

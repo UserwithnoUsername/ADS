@@ -18,3 +18,6 @@ option('tcadsdll_lib', type: 'string', value: '')
 
 # Set this option to configure the default loglevel.
 option('default_loglevel', type: 'string', value: '-DCONFIG_DEFAULT_LOGLEVEL=1')
+
+# Secure ADS requires OpenSSL. With 'auto' it is enabled when OpenSSL is found.
+option('openssl', type: 'feature', value: 'auto')

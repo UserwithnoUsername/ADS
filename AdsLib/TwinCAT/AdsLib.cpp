@@ -14,6 +14,11 @@ long AddLocalRoute(AmsNetId, const char *)
 	return 0;
 }
 
+long AddSecureRoute(AmsNetId, const char *, const SecureAdsConfig &)
+{
+	return ADSERR_DEVICE_SRVNOTSUPP;
+}
+
 void DelLocalRoute(AmsNetId)
 {
 }
