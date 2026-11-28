@@ -34,9 +34,11 @@ struct IpV4 {
 };
 
 struct Socket {
+	virtual ~Socket();
 	Frame &read(Frame &frame, timeval *timeout) const;
-	size_t read(uint8_t *buffer, size_t maxBytes, timeval *timeout) const;
-	size_t write(const Frame &frame) const;
+	virtual size_t read(uint8_t *buffer, size_t maxBytes,
+			    timeval *timeout) const;
+	virtual size_t write(const Frame &frame) const;
 	void Shutdown();
 
 	struct TimeoutEx : std::runtime_error {
@@ -54,7 +56,6 @@ struct Socket {
 	socklen_t m_DestAddrLen;
 
 	Socket(const struct addrinfo *host, int type);
-	~Socket();
 	bool Select(timeval *timeout) const;
 };
 
