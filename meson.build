@@ -180,6 +180,13 @@ adstool = executable('adstool',
   link_with: adslib,
 )
 
+test_connections = executable('test_connections',
+  'tools/test_connections.cpp',
+  include_directories: inc,
+  dependencies: libs,
+  link_with: adslib,
+)
+
 if get_option('tcadsdll_include') != ''
   tcadslib = static_library('TcAdsLib',
     [common_files, 'AdsLib/TwinCAT/AdsLib.cpp'],
